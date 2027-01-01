@@ -259,14 +259,10 @@
     return null;
   }
 
-  function restorePrintedListMarkers(md) {
-    // PDF extraction sometimes renders the bullet glyph as a literal `r`.
-    // Only replace a marker at the start of a line, leaving prose untouched.
-    return md.replace(/^( {0,3})r[ \t]+(?=\S)/gm, "$1- ");
-  }
-
   function renderMarkdown(md, bookPath, pageMeta, lang) {
-    const cleaned = restorePrintedListMarkers(stripRepeatedPageLabels(stripRepeatedPrintedTitles(stripPrintedOpeningTitle(md), pageMeta, lang)));
+    const text = stripRepeatedPageLabels(stripRepeatedPrintedTitles(stripPrintedOpeningTitle(md), pageMeta, lang));
+    // A cached reader.html may predate the printed-text script. Keep the chapter readable.
+    const cleaned = window.PrintedText?.normalize(text) ?? text;
     const fixed = rewriteMdAssets(cleaned, bookPath);
     // Keep source PDF page boundaries available to the live bilingual matcher.
     // This only changes rendered DOM; the source Markdown remains untouched.
@@ -470,6 +466,25 @@
     return rows;
   }
 
+  function expandMatchedLists(rows, listSnapshots) {
+    return rows.flatMap(([left, right]) => {
+      const a = left[0]; const b = right[0];
+      if (left.length !== 1 || right.length !== 1 || !a || !b ||
+          !["UL", "OL"].includes(a.tagName) || a.tagName !== b.tagName) return [[left, right]];
+      const itemsA = [...a.children]; const itemsB = [...b.children];
+      if (itemsA.length < 2 || itemsA.length !== itemsB.length ||
+          [...itemsA, ...itemsB].some((item) => item.tagName !== "LI")) return [[left, right]];
+      listSnapshots.push([a, itemsA], [b, itemsB]);
+      const wrap = (list, item, index) => {
+        const part = list.cloneNode(false);
+        if (list.tagName === "OL") part.start = (Number(list.getAttribute("start")) || 1) + index;
+        part.append(item);
+        return part;
+      };
+      return itemsA.map((item, index) => [[wrap(a, item, index)], [wrap(b, itemsB[index], index)]]);
+    });
+  }
+
   function clearAlignmentRows(root) {
     directBlocks(root).forEach((block) => {
       block.style.gridRowStart = "";
@@ -615,11 +630,13 @@
         for (const block of remaining) rows.push(left.length ? [[block], []] : [[], [block]]);
       }
     }
-    alignmentSnapshot = { zh, en, zhChildren, enChildren };
+    const listSnapshots = [];
+    const displayRows = expandMatchedLists(rows, listSnapshots);
+    alignmentSnapshot = { zh, en, zhChildren, enChildren, listSnapshots };
     zh.replaceChildren(); en.replaceChildren();
     $("#en-panel").classList.add("hidden");
     zh.parentElement.classList.add("hidden");
-    for (const [zhBlocks, enBlocks] of rows) {
+    for (const [zhBlocks, enBlocks] of displayRows) {
       const row = document.createElement("div"); row.className = "bilingual-alignment-row";
       row.append(alignmentCell("zh", zhBlocks), alignmentCell("en", enBlocks));
       panels.append(row);
@@ -638,8 +655,9 @@
   function restoreAlignedContent() {
     closeImageFocus();
     if (!alignmentSnapshot) return;
-    const { zh, en, zhChildren, enChildren } = alignmentSnapshot;
+    const { zh, en, zhChildren, enChildren, listSnapshots } = alignmentSnapshot;
     for (const row of [...$("#panels").querySelectorAll(":scope > .bilingual-alignment-row")]) row.remove();
+    for (const [list, items] of listSnapshots) list.replaceChildren(...items);
     zh.replaceChildren(...zhChildren); en.replaceChildren(...enChildren);
     zh.parentElement.classList.remove("hidden");
     $("#en-panel").classList.remove("hidden");

@@ -41,8 +41,13 @@
 .prose-gitbook ul,
 .prose-gitbook ol {
   margin: 0.75rem 0;
-  padding-left: 1.35rem;
+  padding-left: 1.65rem;
+  list-style-position: outside;
 }
+
+.prose-gitbook ul { list-style-type: disc; }
+.prose-gitbook ol { list-style-type: decimal; }
+.prose-gitbook li::marker { color: #64748b; }
 
 .prose-gitbook li {
   margin: 0.35rem 0;
