@@ -259,8 +259,14 @@
     return null;
   }
 
+  function restorePrintedListMarkers(md) {
+    // PDF extraction sometimes renders the bullet glyph as a literal `r`.
+    // Only replace a marker at the start of a line, leaving prose untouched.
+    return md.replace(/^( {0,3})r[ \t]+(?=\S)/gm, "$1- ");
+  }
+
   function renderMarkdown(md, bookPath, pageMeta, lang) {
-    const cleaned = stripRepeatedPageLabels(stripRepeatedPrintedTitles(stripPrintedOpeningTitle(md), pageMeta, lang));
+    const cleaned = restorePrintedListMarkers(stripRepeatedPageLabels(stripRepeatedPrintedTitles(stripPrintedOpeningTitle(md), pageMeta, lang)));
     const fixed = rewriteMdAssets(cleaned, bookPath);
     // Keep source PDF page boundaries available to the live bilingual matcher.
     // This only changes rendered DOM; the source Markdown remains untouched.
